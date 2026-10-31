@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="ninja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0a10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="火影转盘">
+<title>火影转盘 · 忍者 / 密卷 / 通灵</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  html{overflow-x:clip}
+  body{
+    margin:0;min-height:100svh;color:#f4f0e8;overflow-x:clip;
+    font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    background:#0a0910;overflow-x:hidden;user-select:none;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* ================= 主题色 ================= */
+  :root{
+    --a1:#ff8a3d; --a2:#ffd166; --rgb:255,138,61;
+    --line:rgba(255,255,255,.10);
+    --panel:rgba(255,255,255,.045);
+    --muted:#9a92a8;
+    --gold:#ffd166;
+  }
+  /* ================= 背景 ================= */
+  .bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+      radial-gradient(58vw 48vw at 50% -8%, rgba(var(--rgb),.20), transparent 62%),
+      radial-gradient(46vw 40vw at 104% 104%, rgba(var(--rgb),.11), transparent 60%),
+      linear-gradient(180deg,#0a0910 0%,#12101a 55%,#0a0910 100%);
+  }
+  .bg .blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.42;animation:drift 22s ease-in-out infinite alternate}
+  .bg .b1{width:46vw;height:46vw;left:-12vw;top:8vh;background:rgba(var(--rgb),.30)}
+  .bg .b2{width:40vw;height:40vw;right:-14vw;top:42vh;background:rgba(var(--rgb),.22);animation-delay:-8s}
+  @keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(4vw,-4vh,0) scale(1.14)}}
+  .bg .kanji{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:56vw;font-weight:900;line-height:1;color:#fff;opacity:.022;letter-spacing:.1em;
+    pointer-events:none;
+  }
+
+  /* ================= 头部 ================= */
+  .header{position:relative;padding:20px 16px 4px;text-align:center}
+  .brand{display:inline-flex;align-items:center;gap:11px;font-size:clamp(21px,4.6vw,27px);font-weight:900;letter-spacing:.16em}
+  .brand .mark{
+    width:1.5em;height:1.5em;border-radius:50%;display:grid;place-items:center;
+    font-size:.58em;letter-spacing:0;color:#15101c;
+    background:linear-gradient(150deg,var(--a2),var(--a1));
+    box-shadow:0 0 0 2px rgba(var(--rgb),.35),0 0 26px rgba(var(--rgb),.6);
+  }
+  .brand .tt{
+    background:linear-gradient(100deg,#fff 10%,var(--a2) 60%,var(--a1));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .sub{margin-top:6px;font-size:10.5px;letter-spacing:.42em;color:var(--muted);text-transform:uppercase}
+
+  /* ================= 标签 ================= */
+  .tabs{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;padding:16px 10px 4px}
+  .tab{
+    display:inline-flex;align-items:center;gap:7px;padding:9px 11px;border-radius:999px;cursor:pointer;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:#c8c1d4;
+    font:800 14px/1 inherit;letter-spacing:.04em;transition:transform .22s,box-shadow .25s,color .22s,background .25s,border-color .22s;
+  }
+  .tab .ico{font-size:15px;line-height:1}
+  .tab .cnt{font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.09);color:#e9e4f2;letter-spacing:0}
+  .tab:hover{transform:translateY(-1px);color:#fff}
+  .tab.on{
+    color:#160f1e;border-color:transparent;
+    background:linear-gradient(135deg,var(--ta2),var(--ta1));
+    box-shadow:0 8px 26px rgba(var(--trgb),.42),0 0 0 1px rgba(255,255,255,.16) inset;
+  }
+  .tab.on .cnt{background:rgba(0,0,0,.22);color:#fff}
+
+  /* ================= 布局 ================= */
+  .stage{
+    max-width:1180px;margin:0 auto;padding:14px 16px calc(34px + env(safe-area-inset-bottom));
+    display:grid;grid-template-columns:1fr;gap:22px;align-items:start;
+  }
+  @media(min-width:1000px){
+    .stage{grid-template-columns:minmax(0,1fr) 336px;gap:30px;padding-top:20px}
+  }
+
+  /* ================= 转盘区 ================= */
+  .wheel-col{display:flex;flex-direction:column;align-items:center;gap:16px;min-width:0}
+
+  .live{display:flex;flex-direction:column;align-items:center;gap:5px;min-height:58px;justify-content:flex-end}
+  .live .k{font-size:10px;letter-spacing:.38em;color:var(--muted)}
+  .live .v{
+    max-width:min(92vw,460px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    font-size:clamp(17px,3.2vw,22px);font-weight:900;color:#fff;
+    text-shadow:0 0 22px rgba(var(--rgb),.75);
+    transition:color .2s;
+  }
+  .live.lock .v{color:var(--a2);text-shadow:0 0 30px rgba(var(--rgb),.95)}
+
+  .wheel-shell{
+    position:relative;width:min(86vw,540px);aspect-ratio:1;border-radius:50%;
+    box-shadow:
+      0 0 0 1px rgba(var(--rgb),.55),
+      0 0 0 9px rgba(255,255,255,.028),
+      0 0 0 10px rgba(255,255,255,.06),
+      0 0 70px rgba(var(--rgb),.26),
+      0 26px 60px rgba(0,0,0,.65);
+  }
+  .rays{
+    position:absolute;inset:-13%;border-radius:50%;pointer-events:none;opacity:.6;
+    background:repeating-conic-gradient(from 0deg,rgba(var(--rgb),.16) 0deg 5deg,transparent 5deg 22deg);
+    -webkit-mask:radial-gradient(circle,transparent 40%,#000 58%,transparent 80%);
+    mask:radial-gradient(circle,transparent 40%,#000 58%,transparent 80%);
+    animation:spin360 70s linear infinite;
+  }
+  .rim{
+    position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
+    border:2px solid rgba(var(--rgb),.7);
+    box-shadow:inset 0 0 44px rgba(var(--rgb),.22),0 0 24px rgba(var(--rgb),.5);
+  }
+  .glass{
+    position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:4;
+    background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.13),transparent 46%),
+               radial-gradient(circle at 50% 50%,transparent 62%,rgba(0,0,0,.34) 100%);
+    mix-blend-mode:screen;
+  }
+  .rotor{position:absolute;inset:0;z-index:2;will-change:transform;transform:rotate(0rad);backface-visibility:hidden}
+  .rotor canvas{display:block;width:100%;height:100%;border-radius:50%}
+
+  .pointer{position:absolute;left:50%;top:-8px;width:42px;height:56px;transform:translateX(-50%);z-index:7;pointer-events:none;
+    filter:drop-shadow(0 9px 14px rgba(0,0,0,.75))}
+  .pointer .gem{
+    position:absolute;inset:0;
+    background:linear-gradient(180deg,#fff 0%,var(--a2) 42%,var(--a1) 100%);
+    clip-path:polygon(50% 100%,4% 24%,22% 0%,78% 0%,96% 24%);
+  }
+  .pointer .pin{
+    position:absolute;left:50%;top:-13px;width:28px;height:28px;border-radius:50%;
+    transform:translateX(-50%);
+    background:radial-gradient(circle at 34% 30%,#fff,var(--a2) 45%,var(--a1));
+    box-shadow:0 0 18px rgba(var(--rgb),.85),0 0 0 3px rgba(0,0,0,.35);
+  }
+  .spin{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:27%;aspect-ratio:1;border-radius:50%;border:0;cursor:pointer;z-index:6;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    font-family:inherit;color:#180f22;
+    background:
+      radial-gradient(circle at 34% 26%,rgba(255,255,255,.75),transparent 46%),
+      linear-gradient(150deg,var(--a2),var(--a1));
+    box-shadow:
+      0 0 0 5px rgba(10,8,16,.6),
+      0 0 0 7px rgba(var(--rgb),.55),
+      0 10px 26px rgba(0,0,0,.6),
+      0 0 40px rgba(var(--rgb),.5);
+    transition:transform .16s cubic-bezier(.2,1.5,.4,1),box-shadow .3s,filter .3s;
+  }
+  .spin-main{font-size:clamp(19px,3.4vw,27px);font-weight:900;line-height:1;letter-spacing:.08em}
+  .spin-sub{font-size:clamp(7px,1.1vw,9px);font-weight:900;letter-spacing:.3em;opacity:.62}
+  .spin:hover{transform:translate(-50%,-50%) scale(1.055)}
+  .spin:active{transform:translate(-50%,-50%) scale(.94)}
+  .spin:disabled{cursor:default;filter:saturate(.55) brightness(.86)}
+  .spin.on{animation:beat 1.1s ease-in-out infinite}
+  .spin::after{
+    content:"";position:absolute;inset:-11px;border-radius:50%;
+    border:2px dashed rgba(255,255,255,.38);opacity:0;transition:opacity .3s;pointer-events:none;
+  }
+  .spin.on::after{opacity:1;animation:spin360 6s linear infinite}
+
+  .wheel-shell.spinning .pointer{animation:pulseP .45s ease-in-out infinite alternate}
+  @keyframes pulseP{from{transform:translateX(-50%) translateY(0) scale(1)}to{transform:translateX(-50%) translateY(2px) scale(1.06)}}
+  @keyframes beat{0%,100%{box-shadow:0 0 0 5px rgba(10,8,16,.6),0 0 0 7px rgba(var(--rgb),.55),0 10px 26px rgba(0,0,0,.6),0 0 34px rgba(var(--rgb),.4)}50%{box-shadow:0 0 0 5px rgba(10,8,16,.6),0 0 0 8px rgba(var(--rgb),.8),0 10px 26px rgba(0,0,0,.6),0 0 62px rgba(var(--rgb),.85)}}
+  @keyframes spin360{to{transform:rotate(360deg)}}
+
+  /* ================= 结果 ================= */
+  .result{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:104px;text-align:center;padding:0 8px}
+  .result .hint{font-size:11px;letter-spacing:.4em;color:var(--muted);transition:opacity .3s}
+  .result .big{
+    font-size:clamp(25px,5.6vw,44px);font-weight:900;line-height:1.18;letter-spacing:.02em;
+    max-width:min(92vw,760px);padding:0 2px;
+    background:linear-gradient(100deg,#fff 6%,var(--a2) 48%,var(--a1));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 26px rgba(var(--rgb),.45));
+    opacity:0;transform:scale(.88) translateY(6px);
+  }
+  .result.show .big{opacity:1;transform:none;animation:popIn .6s cubic-bezier(.18,1.5,.35,1)}
+  .result.show .hint{opacity:.9}
+  @keyframes popIn{
+    0%{opacity:0;transform:scale(.82) translateY(10px)}
+    55%{opacity:1;transform:scale(1.06) translateY(0)}
+    100%{opacity:1;transform:scale(1) translateY(0)}
+  }
+  .result .tagline{margin-top:2px;font-size:11.5px;letter-spacing:.24em;color:var(--muted);opacity:0;transition:opacity .4s .2s}
+  .result.show .tagline{opacity:.75}
+
+  /* ================= 侧栏 ================= */
+  .side{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.058),rgba(255,255,255,.018));
+    border:1px solid var(--line);border-radius:18px;padding:15px 16px;
+    box-shadow:0 14px 40px rgba(0,0,0,.28);
+  }
+  .card h3{
+    margin:0 0 12px;font-size:12px;letter-spacing:.26em;color:var(--a2);font-weight:800;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+  }
+  .card h3 .meta{font-size:10.5px;letter-spacing:.08em;color:var(--muted);font-weight:700}
+  .switch{display:flex;align-items:center;gap:9px;padding:7px 0;cursor:pointer;font-size:13px;color:#ded8ea}
+  .switch input{
+    appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:999px;margin:0;
+    background:rgba(255,255,255,.14);position:relative;transition:.25s;cursor:pointer;flex:none;
+  }
+  .switch input::after{
+    content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;
+    background:#cfc8dc;transition:.25s;
+  }
+  .switch input:checked{background:linear-gradient(90deg,var(--a1),var(--a2))}
+  .switch input:checked::after{left:18px;background:#fff}
+  .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .btn{
+    flex:1 1 auto;min-width:118px;padding:9px 12px;border-radius:11px;cursor:pointer;
+    border:1px solid var(--line);background:rgba(255,255,255,.055);color:#e9e4f2;
+    font:700 12.5px/1 inherit;letter-spacing:.06em;transition:.2s;
+  }
+  .btn:hover{background:rgba(255,255,255,.12);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0) scale(.985)}
+  .btn.primary{background:linear-gradient(135deg,var(--a2),var(--a1));color:#160f1e;border-color:transparent}
+  .btn.ghost{background:transparent}
+
+  .history{max-height:min(42vh,320px);overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px}
+  .history::-webkit-scrollbar{width:5px}
+  .history::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:9px}
+  .history .hi{
+    display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:10px;font-size:13px;color:#ece7f4;
+    background:rgba(255,255,255,.045);border-left:2px solid rgba(var(--rgb),.75);
+    animation:slideIn .3s ease;
+  }
+  .history .hi .no{font-size:10.5px;font-weight:800;color:var(--a2);min-width:24px;letter-spacing:.02em}
+  .history .hi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .history .empty{color:#79718c;font-size:12.5px;text-align:center;padding:16px 4px;line-height:1.7}
+  @keyframes slideIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+
+  .foot{margin-top:2px;text-align:center;font-size:10.5px;letter-spacing:.2em;color:#6d6580}
+
+  /* ================= 弹层 ================= */
+  .modal{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,5,10,.78);backdrop-filter:blur(6px)}
+  .modal.on{display:flex}
+  .sheet{
+    width:min(560px,100%);max-height:88svh;display:flex;flex-direction:column;gap:12px;
+    background:linear-gradient(170deg,#241d33,#171320);border:1px solid rgba(var(--rgb),.45);
+    border-radius:20px;padding:20px;box-shadow:0 30px 80px rgba(0,0,0,.7);
+    opacity:1;animation:sheetIn .3s cubic-bezier(.18,1.4,.35,1);
+  }
+  @keyframes sheetIn{from{transform:scale(.94) translateY(12px)}to{transform:none}}
+  .sheet h3{margin:0;font-size:15px;letter-spacing:.1em;color:#fff}
+  .sheet p{margin:0;font-size:12px;color:var(--muted);line-height:1.7}
+  .sheet textarea{
+    flex:1;min-height:230px;resize:vertical;border-radius:12px;padding:12px;
+    background:rgba(0,0,0,.34);border:1px solid var(--line);color:#f2eef8;
+    font:500 13px/1.75 ui-monospace,Menlo,Consolas,"Microsoft YaHei",monospace;outline:none;
+  }
+  .sheet textarea:focus{border-color:rgba(var(--rgb),.7)}
+  .sheet .bar{display:flex;gap:9px;align-items:center}
+  .sheet .bar .cnt{font-size:11.5px;color:var(--muted);margin-right:auto}
+
+  #err{position:fixed;left:8px;right:8px;bottom:8px;z-index:99;display:none;padding:10px 12px;border-radius:10px;
+    background:#4a1016;border:1px solid #ff5a6e;color:#ffd8dd;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap}
+
+  #fx{position:fixed;inset:0;z-index:80;pointer-events:none;width:100%;height:100%}
+
+  @media (prefers-reduced-motion:reduce){
+    .rays,.bg .blob{animation:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="bg">
+  <div class="blob b1"></div><div class="blob b2"></div>
+  <div class="kanji">忍</div>
+</div>
+
+<header class="header">
+  <div class="brand"><span class="mark">忍</span><span class="tt">火影转盘</span></div>
+  <div class="sub">Naruto Mobile · Wheel of Fate</div>
+</header>
+
+<nav class="tabs" id="tabs"></nav>
+
+<main class="stage">
+  <section class="wheel-col">
+    <div class="live" id="live"><span class="k">指 针 所 指</span><span class="v" id="liveName">准备就绪</span></div>
+
+    <div class="wheel-shell" id="shell">
+      <div class="rays"></div>
+      <div class="rotor" id="rotor"><canvas id="wheel"></canvas></div>
+      <div class="glass"></div>
+      <div class="rim"></div>
+      <div class="pointer"><span class="pin"></span><span class="gem"></span></div>
+      <button class="spin" id="spinBtn" aria-label="开始转动">
+        <span class="spin-main">转</span><span class="spin-sub">SPIN</span>
+      </button>
+    </div>
+
+    <div class="result" id="result">
+      <div class="hint" id="hint">点中间的「转」开始</div>
+      <div class="big" id="big"></div>
+      <div class="tagline" id="tagline"></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h3>设置 <span class="meta" id="poolMeta"></span></h3>
+      <label class="switch"><input type="checkbox" id="optSound" checked><span>转盘音效</span></label>
+      <label class="switch"><input type="checkbox" id="optRemove"><span>抽中后移出池子（不重复）</span></label>
+      <div class="row">
+        <button class="btn" id="btnReset">重置本盘</button>
+        <button class="btn" id="btnEdit">编辑名单</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>抽取记录 <span class="meta" id="histMeta"></span></h3>
+      <div class="history" id="history"></div>
+      <div class="row"><button class="btn ghost" id="btnClear">清空记录</button></div>
+    </div>
+    <div class="foot">空格键也能转 · 名单可自定义</div>
+  </aside>
+</main>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h3 id="edTitle">编辑名单</h3>
+    <p>每行一个；也支持用 <b>、 , ，</b> 分隔。保存后立即生效。</p>
+    <textarea id="editor" spellcheck="false"></textarea>
+    <div class="bar">
+      <span class="cnt" id="edCount">共 0 项</span>
+      <button class="btn ghost" id="edDefault">恢复默认</button>
+      <button class="btn" id="edCancel">取消</button>
+      <button class="btn primary" id="edSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="fx"></canvas>
+<div id="err"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+ *  基础工具
+ * ========================================================== */
+var TAU = Math.PI * 2;
+function mod(a, m){ return ((a % m) + m) % m; }
+function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+function $(s){ return document.querySelector(s); }
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+/* ============================================================
+ *  名单数据（内置，可在 App 里直接编辑）
+ * ========================================================== */
+var NINJAS = [
+  /* ——— 漩涡一家的命运 ——— */
+  "漩涡鸣人","漩涡鸣人「疾风传」","漩涡鸣人「仙人模式」","漩涡鸣人「一尾」","漩涡鸣人「九喇嘛连结」","漩涡鸣人「六道仙人模式」",
+  "漩涡玖辛奈","漩涡博人",
+  /* ——— 宇智波 ——— */
+  "宇智波佐助","宇智波佐助「写轮眼」","宇智波佐助「咒印」","宇智波佐助「疾风传」","宇智波佐助「万花筒写轮眼」","宇智波佐助「须佐能乎」",
+  "宇智波佐助「永恒万花筒」","宇智波佐助「兄弟之战」","宇智波佐助「侠隐江湖」","宇智波佐助「疾风传咒印」","宇智波佐助「六道」",
+  "宇智波鼬","宇智波鼬「须佐能乎」","宇智波鼬「秽土转生」","宇智波鼬「晓·朱」","宇智波鼬「夏日限定」",
+  "宇智波斑","宇智波斑「白面具」","宇智波斑「秽土转生」","宇智波斑「秽土转生·解」","宇智波斑「神驹佑将」","宇智波斑「六道」",
+  "宇智波带土","少年宇智波带土","宇智波带土「白面具」","宇智波带土「十尾」","宇智波泉奈","宇智波止水","宇智波止水「新春限定」","宇智波富岳",
+  /* ——— 第七班 · 木叶 ——— */
+  "春野樱","春野樱「疾风传」","春野樱「百豪」","春野樱「忍界大战」","春野樱「沙滩排球」",
+  "旗木卡卡西","少年卡卡西","旗木卡卡西「暗部」","旗木卡卡西「万花筒写轮眼」","旗木卡卡西「忍界大战」","旗木卡卡西「元气夏日」","旗木卡卡西「幻之真容」","旗木卡卡西「须佐能乎」",
+  "迈特凯","迈特凯「惊门」","迈特凯「忍界大战」","迈特凯「死门」","迈特凯「八门遁甲」",
+  "李洛克","李洛克「疾风传」","李洛克「截拳宗师」","李洛克「木叶飞人」",
+  "日向雏田","日向雏田「疾风传」","日向雏田「八极宗师」","日向雏田「最终章」",
+  "日向宁次","日向宁次「疾风传」",
+  /* ——— 木叶中坚 ——— */
+  "奈良鹿丸","奈良鹿丸「疾风传」","秋道丁次","秋道丁次「忍界大战」","山中井野","山中井野「疾风传」",
+  "犬冢牙","犬冢牙「疾风传」","油女志乃","油女志乃「疾风传」","天天","天天「忍者少女」","旗袍天天",
+  "猿飞阿斯玛","猿飞阿斯玛「秽土转生」","猿飞阿斯玛「七夕限定」","夕日红","静音","静音「新春限定」",
+  "佐井","佐井「中秋限定」","大和","大和「木叶工匠」","志村团藏","志村团藏「漂泊寻者」",
+  "海野伊鲁卡","惠比寿","惠比寿「少年」","森乃伊比喜","不知火玄间","并足雷同","木叶丸军团","野原琳","野原琳「元气少女」",
+  "猿飞日斩","猿飞日斩「秽土转生」","猿飞日斩「三忍之师」","猿飞日斩「火影继承人」",
+  "自来也","自来也「仙人模式」","自来也「舞之豪杰」","纲手","纲手「百豪」","纲手「传说中的三忍」",
+  "大蛇丸","大蛇丸「传说中的三忍」","药师兜","药师兜「少年」","药师兜「仙人模式」","药师兜「侠隐江湖」",
+  /* ——— 千手 · 晓 ——— */
+  "千手扉间","千手扉间「秽土转生」","千手扉间「漂泊武士」","千手柱间","千手柱间「秽土转生」","千手柱间「侠隐江湖」","千手柱间「仙人模式」",
+  "蝎","蝎「晓创生」","蝎「百机操演」","迪达拉","迪达拉「新春限定」","飞段","飞段「恶灵之影」","飞段「晓创生」",
+  "角都","角都「地怨虞」","角都「晓创生」","角都「秽土转生」",
+  "小南","小南「新春限定」","小南「漂泊浪客」","佩恩「天道」","佩恩·六道「漂泊浪客」","长门「秽土转生」",
+  "干柿鬼鲛","干柿鬼鲛「鲛肌融合」","绝","黑绝","白绝","阿飞","神秘面具男","神秘面具男「忍者之路」","百战神秘面具男",
+  /* ——— 四代 · 五影 ——— */
+  "波风水门","波风水门「秽土转生」","波风水门「侠隐江湖」",
+  "艾「四代目雷影」","艾「忍界大战」","奇拉比","照美冥「五代目水影」","照美冥「侠隐江湖」","长十郎","达鲁伊",
+  "黑土","黑土「夏日限定」","黑土「冬日限定」","黄土「忍界大战」","大野木","大野木「侠隐江湖」","无「二代目土影」",
+  "鬼灯幻月「二代目水影」","矢仓","矢仓「奇拉比落风传」","老紫「奇拉比落风传」",
+  /* ——— 砂隐 · 其他 ——— */
+  "我爱罗","我爱罗「疾风传」","我爱罗「砂之守鹤」","手鞠","手鞠「疾风传」","勘九郎","勘九郎「忍界大战」","勘九郎「指导上忍」",
+  "马基","千代","千代「近松十人卫」","烈斗「初代目风影」",
+  "桃地再不斩","桃地再不斩「漂泊武士」","白","白「中秋限定」",
+  "君麻吕","君麻吕「恶灵之影」","御手洗红豆","御手洗红豆「冬日限定」","重吾","鬼灯水月","香燐",
+  "鬼童丸","多由也","左近右近","次郎坊","萨克·镫","三船","三船「青年」","半藏","地陆","加藤断",
+  /* ——— 大筒木 · 博人传 ——— */
+  "大筒木辉夜","大筒木桃式","大筒木金式","大筒木舍人","大筒木浦式「异星钓者」",
+  "巳月","伊豆野山葵","结乃岩部","迪鲁达","阿茨伊","不立土",
+  "卑留呼「火之意志继承者」","神农「羁绊」","机械鸣人「初始形态」","枫「夏日限定」"
+];
+
+var SCROLLS = [
+  "土遁·岩落","水遁·水冲波","通灵·手里剑护身","火遁·鬼灯笼","雷遁·雷电击","通灵·来去手里剑",
+  "风遁·斩空波","土遁·地动","土遁·土柱爆","雷遁·地走","水遁·水龙卷","土遁·土流枪",
+  "风遁·真空波","水遁·水饴拿原","火遁·豪炎矢","通灵·雷光剑化","掌仙术·活","火遁·裂炎弹",
+  "幻术·此处非之术","冰遁·冻雪","幻术·黑暗行之术","风遁·风杀阵","解术·散","封印术·除魔",
+  "禁术·阴愈伤灭","冰遁·燕吹雪","木遁·一字连柱","水遁·水盾","木遁·扦插之术","封印术·四肢重封印",
+  "忍体术·御","忍体术·怒","解术·复","秘卷·查克拉","忍体术·反",
+  "岚遁·雷云","时空间忍术","水遁·水连弹","冰遁·冰牢","通灵·操手里剑","影分身之术",
+  "忍法·蛙变之术","忍体术·毅力"
+];
+
+var SUMMON_FREE = ["忍犬","蓝蛇","蛤蟆吉","忍龟","镰鼬","猿魔","山椒鱼","蛤蟆仙人","鲛鲨","蛤蟆健","乌鸦","蛤蟆龙","蛤蟆广","梦貘","鹰","蜘蛛"];
+var SUMMON_PAID = ["螃蟹","熊猫","变色龙","公牛","巨型三足鸟","一尾守鹤","砂之守鹤","二尾又旅","三尾矶抚","四尾孙悟空","五尾穆王","蛤蟆文太","万蛇","蛞蝓","怒鬼","怒鬼『无臂』","元气忍犬","祥瑞金乌"];
+var SUMMONS = SUMMON_FREE.concat(SUMMON_PAID);
+
+/* ============================================================
+ *  三个转盘的配置
+ * ========================================================== */
+var THEMES = {
+  ninja:  { a1:'#ff8a3d', a2:'#ffd166', rgb:'255,138,61',  h0:12,  hspan:40, sat:80, l1:42, l2:50, unit:'名', icon:'🥷', title:'忍者',
+            sub:'木叶飞舞之处，火亦生生不息', center:'忍', tagline:'这就是命运的安排 · 上场吧' },
+  scroll: { a1:'#2dd4bf', a2:'#a7f3d0', rgb:'45,212,191',  h0:165, hspan:55, sat:60, l1:35, l2:44, unit:'卷', icon:'📜', title:'密卷',
+            sub:'结印 · 秘卷 · 命运的术式', center:'卷', tagline:'此术已入你的卷轴' },
+  summon: { a1:'#a78bfa', a2:'#f0abfc', rgb:'167,139,250', h0:260, hspan:55, sat:62, l1:38, l2:47, unit:'只', icon:'🐾', title:'通灵',
+            sub:'通灵之术 · 谁将回应你的召唤', center:'灵', tagline:'契约已成 · 它会来的' }
+};
+
+/* ============================================================
+ *  状态
+ * ========================================================== */
+var STORE = 'narutoWheel.v2';
+var store = {};
+try { store = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch(e){ store = {}; }
+function saveStore(){
+  try { localStorage.setItem(STORE, JSON.stringify(store)); } catch(e){}
+}
+
+var state = {
+  tab: THEMES[store.tab] ? store.tab : 'ninja',
+  sound: store.sound !== false,
+  removePicked: !!store.removePicked
+};
+
+var tabs = {};
+function makeTab(id, baseList){
+  var custom = store['list_' + id];
+  var list = (Array.isArray(custom) && custom.length) ? custom.slice() : baseList.slice();
+  tabs[id] = {
+    id: id,
+    base: baseList.slice(),
+    list: list,
+    pool: list.slice(),
+    display: list.slice(),
+    history: Array.isArray(store['hist_' + id]) ? store['hist_' + id].slice(0, 200) : [],
+    rot: -0.45,
+    spinning: false,
+    winner: -1,
+    result: null
+  };
+}
+makeTab('ninja', NINJAS);
+makeTab('scroll', SCROLLS);
+makeTab('summon', SUMMONS);
+
+function curTab(){ return tabs[state.tab]; }
+function curTheme(){ return THEMES[state.tab]; }
+
+/* ============================================================
+ *  DOM
+ * ========================================================== */
+var tabsEl   = $('#tabs');
+var shell    = $('#shell');
+var rotor    = $('#rotor');
+var canvas   = $('#wheel');
+var spinBtn  = $('#spinBtn');
+var liveEl   = $('#live');
+var liveName = $('#liveName');
+var resultEl = $('#result');
+var bigEl    = $('#big');
+var hintEl   = $('#hint');
+var taglineEl= $('#tagline');
+var histEl   = $('#history');
+var histMeta = $('#histMeta');
+var poolMeta = $('#poolMeta');
+var modal    = $('#modal');
+var editor   = $('#editor');
+var edTitle  = $('#edTitle');
+var edCount  = $('#edCount');
+
+var SIZE = 0, DPR = 1;
+
+/* ============================================================
+ *  主题
+ * ========================================================== */
+function applyTheme(id){
+  var th = THEMES[id], r = document.documentElement.style;
+  r.setProperty('--a1', th.a1);
+  r.setProperty('--a2', th.a2);
+  r.setProperty('--rgb', th.rgb);
+  document.documentElement.setAttribute('data-theme', id);
+}
+
+/* ============================================================
+ *  标签栏
+ * ========================================================== */
+function buildTabs(){
+  var html = '';
+  Object.keys(THEMES).forEach(function(id){
+    var th = THEMES[id], t = tabs[id];
+    html += '<button class="tab" data-id="' + id + '" style="--ta1:' + th.a1 + ';--ta2:' + th.a2 + ';--trgb:' + th.rgb + '">'
+         +  '<span class="ico">' + th.icon + '</span>'
+         +  '<span class="txt">' + th.title + '</span>'
+         +  '<span class="cnt" data-cnt="' + id + '">' + t.pool.length + '</span>'
+         +  '</button>';
+  });
+  tabsEl.innerHTML = html;
+  tabsEl.addEventListener('click', function(e){
+    var b = e.target.closest('.tab');
+    if (!b) return;
+    switchTab(b.getAttribute('data-id'));
+  });
+}
+
+function syncTabs(){
+  Array.prototype.forEach.call(tabsEl.children, function(b){
+    b.classList.toggle('on', b.getAttribute('data-id') === state.tab);
+  });
+  Object.keys(tabs).forEach(function(id){
+    var c = tabsEl.querySelector('[data-cnt="' + id + '"]');
+    if (c) c.textContent = tabs[id].pool.length;
+  });
+  var t = curTab();
+  poolMeta.textContent = '共 ' + t.list.length + ' ' + curTheme().unit + ' · 池中 ' + t.pool.length;
+}
+
+/* ============================================================
+ *  画转盘
+ * ========================================================== */
+function layoutWheel(){
+  var w = Math.round(shell.clientWidth);
+  if (!w) return;
+  SIZE = w;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  var px = Math.round(w * DPR);
+  if (canvas.width !== px || canvas.height !== px){ canvas.width = px; canvas.height = px; }
+  buildWheel();
+  applyRotation(curTab().rot);
+}
+
+function fitText(ctx, text, maxW){
+  if (ctx.measureText(text).width <= maxW) return text;
+  var s = text;
+  while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+
+function buildWheel(){
+  if (!SIZE) return;
+  var t = curTab(), th = curTheme(), items = t.display, n = items.length;
+  var S = SIZE, c = S / 2, R = c - 3;
+  var ctx = canvas.getContext('2d');
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, S, S);
+
+  /* 底盘 */
+  ctx.beginPath(); ctx.arc(c, c, R, 0, TAU);
+  ctx.fillStyle = '#141019'; ctx.fill();
+
+  if (!n){
+    ctx.fillStyle = '#6f6784';
+    ctx.font = '700 ' + Math.max(13, S * 0.04) + 'px system-ui,"Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('池子空了 · 点「重置本盘」', c, c);
+    return;
+  }
+
+  var arc = TAU / n;
+  var hi = t.winner;
+  var labels = n <= 56;
+
+  /* 扇区 */
+  for (var i = 0; i < n; i++){
+    var a0 = i * arc, a1 = a0 + arc;
+    var dim = (hi >= 0 && i !== hi);
+    var hue = th.h0 + (i / n) * th.hspan;
+    var light = (i % 2 ? th.l1 : th.l2);
+    var sat = th.sat;
+
+    ctx.beginPath();
+    ctx.moveTo(c, c);
+    ctx.arc(c, c, R, a0, a1);
+    ctx.closePath();
+
+    if (dim){ light = light * 0.52; sat = sat * 0.5; }
+    ctx.fillStyle = 'hsl(' + hue.toFixed(1) + ' ' + sat.toFixed(0) + '% ' + light.toFixed(0) + '%)';
+    ctx.fill();
+
+    if (hi === i){
+      /* 中奖扇区：高亮 + 白色描边 */
+      ctx.fillStyle = 'rgba(255,255,255,.45)';
+      ctx.fill();
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,250,225,.95)';
+      ctx.shadowBlur = S * 0.045;
+      ctx.strokeStyle = '#fffdf4';
+      ctx.lineWidth = Math.max(2, S * 0.006);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* 分割线 */
+  if (n <= 160){
+    ctx.strokeStyle = 'rgba(0,0,0,.34)';
+    ctx.lineWidth = n > 80 ? 0.75 : 1.25;
+    for (var j = 0; j < n; j++){
+      var a = j * arc;
+      ctx.beginPath();
+      ctx.moveTo(c + Math.cos(a) * R * 0.30, c + Math.sin(a) * R * 0.30);
+      ctx.lineTo(c + Math.cos(a) * R, c + Math.sin(a) * R);
+      ctx.stroke();
+    }
+  }
+
+  /* 文字 */
+  if (labels){
+    /* —— 统一字号：逐项求出「不被邻格压住」的最大字号，取最小值 —— */
+    var pad    = S * 0.042;
+    var hubR   = R * 0.315;
+    var FAM    = '"PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+    var room   = n > 1 ? arc : TAU;
+    var maxRad = R - pad - hubR * 1.08;
+    var fs     = Math.min(S * 0.052, room * R * 0.58);
+    for (var q = 0; q < n; q++){
+      var t2 = items[q], f2 = fs, g2 = 0;
+      while (g2++ < 22){
+        ctx.font = '800 ' + f2.toFixed(1) + 'px ' + FAM;
+        var w2 = Math.min(ctx.measureText(t2).width, maxRad);
+        var rIn = R - pad - w2;                       /* 文字最内侧所在半径 */
+        if (rIn >= hubR * 1.06 && room * rIn >= f2 * 1.22) break;  /* 径向/周向都不打架 */
+        if (f2 <= 8.6) break;
+        f2 *= 0.93;
+      }
+      if (f2 < fs) fs = f2;
+    }
+    fs = Math.max(8.5, fs);
+    ctx.font = '800 ' + fs.toFixed(1) + 'px ' + FAM;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (var k = 0; k < n; k++){
+      var mid = k * arc + arc / 2;
+      var txt = fitText(ctx, items[k], maxRad);
+      var flip = Math.cos(mid) < 0;                 /* 左半边翻转，文字永不正着倒过来 */
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(flip ? mid + Math.PI : mid);
+      ctx.textAlign = flip ? 'left' : 'right';
+      ctx.fillStyle = (hi === k) ? '#2a1a05' : 'rgba(255,255,255,.96)';
+      if (hi !== k){
+        ctx.shadowColor = 'rgba(0,0,0,.65)';
+        ctx.shadowBlur = 5;
+      }
+      ctx.fillText(txt, flip ? -(R - pad) : (R - pad), 0);
+      ctx.restore();
+    }
+  }
+
+  /* 暗角 */
+  var vg = ctx.createRadialGradient(c, c, R * 0.52, c, c, R);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,.42)');
+  ctx.beginPath(); ctx.arc(c, c, R, 0, TAU);
+  ctx.fillStyle = vg; ctx.fill();
+
+  /* 中心底盘 */
+  var hub = R * 0.315;
+  var hg = ctx.createRadialGradient(c - hub * .3, c - hub * .3, hub * .1, c, c, hub);
+  hg.addColorStop(0, '#221c31');
+  hg.addColorStop(1, '#100c18');
+  ctx.beginPath(); ctx.arc(c, c, hub, 0, TAU);
+  ctx.fillStyle = hg; ctx.fill();
+  ctx.strokeStyle = 'rgba(' + th.rgb + ',.85)';
+  ctx.lineWidth = Math.max(1.5, S * 0.004);
+  ctx.stroke();
+}
+
+/* ============================================================
+ *  旋转 / 指针判定
+ * ========================================================== */
+function applyRotation(rad){
+  rotor.style.transform = 'rotate(' + rad + 'rad)';
+}
+
+function pointerIndex(rot, n){
+  var arc = TAU / n;
+  return Math.floor(mod(-Math.PI / 2 - rot, TAU) / arc) % n;
+}
+
+/* ============================================================
+ *  音效
+ * ========================================================== */
+var AC = null;
+function audio(){
+  if (!state.sound) return null;
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+    return AC;
+  } catch(e){ return null; }
+}
+function beep(freq, dur, type, vol, toFreq){
+  var ac = audio(); if (!ac) return;
+  try {
+    var t0 = ac.currentTime;
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, t0);
+    if (toFreq) o.frequency.exponentialRampToValueAtTime(toFreq, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch(e){}
+}
+function sfxTick(p){
+  if (!state.sound) return;
+  beep(980 + Math.random() * 420, 0.028, 'square', 0.020 + 0.02 * (1 - p));
+}
+function sfxClick(){ beep(420, 0.07, 'triangle', 0.05, 900); }
+function sfxWin(){
+  if (!state.sound) return;
+  var notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach(function(f, i){
+    setTimeout(function(){ beep(f, 0.42, 'triangle', 0.075); }, i * 95);
+  });
+  setTimeout(function(){ beep(1567.98, 0.7, 'sine', 0.05); }, 400);
+}
+function vibrate(p){ try { if (navigator.vibrate) navigator.vibrate(p); } catch(e){} }
+
+/* ============================================================
+ *  卡顿消除：指数缓动（真实轮盘的摩擦感）
+ * ========================================================== */
+var K = 4.4, KDEN = 1 - Math.exp(-K);
+function easeSpin(t){ return (1 - Math.exp(-K * t)) / KDEN; }
+
+/* ============================================================
+ *  抽取
+ * ========================================================== */
+function spin(){
+  var t = curTab();
+  if (t.spinning) return;
+
+  /* 上一次抽中的移出，放在这次开始时生效（盘面才能留住上一轮结果） */
+  if (t.pendingRemove){
+    t.pool = t.pool.filter(function(x){ return x !== t.pendingRemove; });
+    t.pendingRemove = null;
+    t.display = t.pool.slice();
+    syncTabs();
+  }
+  if (!t.pool.length){ toast('池子空了，先点「重置本盘」'); return; }
+
+  t.spinning = true;
+  t.winner = -1;
+  t.display = t.pool.slice();
+  buildWheel();
+  applyRotation(t.rot);          /* 清掉上一轮高亮 */
+
+  resultEl.classList.remove('show');
+  hintEl.textContent = '命运正在选择…';
+  bigEl.textContent = '';
+  taglineEl.textContent = '';
+  liveEl.classList.remove('lock');
+  shell.classList.add('spinning');
+  spinBtn.classList.add('on');
+  spinBtn.disabled = true;
+  sfxClick();
+  vibrate(18);
+
+  var n = t.display.length;
+  var arc = TAU / n;
+  var w = Math.floor(Math.random() * n);            /* 先定中奖格 */
+  var target = -Math.PI / 2 - (w + 0.5) * arc;      /* 让该格正中对准指针 */
+  var start = t.rot;
+  var delta = mod(target - mod(start, TAU), TAU);
+  var turns = n > 120 ? 5 : (n > 60 ? 6 : 7);
+  if (Math.random() < 0.5) turns += 1;
+  var total = turns * TAU + delta;
+  var dur = 4800 + Math.random() * 1000;
+
+  var t0 = performance.now();
+  var lastIdx = pointerIndex(start, n);
+  var lastTick = 0;
+  var lastLive = '';
+
+  function frame(now){
+    var p = clamp((now - t0) / dur, 0, 1);
+    var rot = start + total * easeSpin(p);
+    t.rot = rot;
+    applyRotation(rot);
+
+    var idx = pointerIndex(rot, n);
+    if (idx !== lastIdx){
+      lastIdx = idx;
+      var nm = t.display[idx];
+      if (nm !== lastLive){ lastLive = nm; liveName.textContent = nm; }
+      if (now - lastTick > 26){ lastTick = now; sfxTick(p); }
+    }
+
+    if (p < 1){
+      requestAnimationFrame(frame);
+    } else {
+      finish(t, n);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function finish(t, n){
+  /* —— 结果完全由指针最终停住的格子决定 —— */
+  var idx = pointerIndex(t.rot, n);
+  var name = t.display[idx];
+  t.winner = idx;
+  t.result = name;
+  t.spinning = false;
+
+  applyRotation(t.rot);
+  buildWheel();
+
+  shell.classList.remove('spinning');
+  spinBtn.classList.remove('on');
+  spinBtn.disabled = false;
+
+  liveEl.classList.add('lock');
+  liveName.textContent = name;
+
+  bigEl.textContent = name;
+  taglineEl.textContent = curTheme().tagline;
+  resultEl.classList.add('show');
+  hintEl.textContent = '— 本期抽中 —';
+
+  t.history.unshift(name);
+  if (t.history.length > 200) t.history.length = 200;
+  if (state.removePicked) t.pendingRemove = name;
+
+  renderHistory();
+  syncTabs();
+  saveStore();
+  sfxWin();
+  vibrate([0, 26, 40, 26, 60, 90]);
+  confetti();
+}
+
+/* ============================================================
+ *  结果 / 记录
+ * ========================================================== */
+function showStoredResult(){
+  var t = curTab();
+  if (t.result){
+    bigEl.textContent = t.result;
+    taglineEl.textContent = curTheme().tagline;
+    hintEl.textContent = '— 本期抽中 —';
+    resultEl.classList.add('show');
+    liveEl.classList.add('lock');
+    liveName.textContent = t.result;
+  } else {
+    resultEl.classList.remove('show');
+    bigEl.textContent = '';
+    taglineEl.textContent = '';
+    hintEl.textContent = '点中间的「转」开始';
+    liveEl.classList.remove('lock');
+    liveName.textContent = '准备就绪';
+  }
+}
+
+function renderHistory(){
+  var t = curTab();
+  histMeta.textContent = t.history.length ? t.history.length + ' 次' : '';
+  if (!t.history.length){
+    histEl.innerHTML = '<div class="empty">还没有记录<br>点中间的「转」开始</div>';
+    return;
+  }
+  var html = '';
+  for (var i = 0; i < Math.min(t.history.length, 60); i++){
+    html += '<div class="hi"><span class="no">#' + (t.history.length - i) + '</span>'
+         +  '<span class="nm">' + esc(t.history[i]) + '</span></div>';
+  }
+  histEl.innerHTML = html;
+}
+
+/* ============================================================
+ *  切换转盘
+ * ========================================================== */
+function switchTab(id){
+  if (!id || id === state.tab || !tabs[id]) return;
+  if (curTab().spinning) return;
+  state.tab = id;
+  store.tab = id; saveStore();
+
+  applyTheme(id);
+  document.title = '火影转盘 · ' + THEMES[id].title;
+  syncTabs();
+  layoutWheel();
+  applyRotation(curTab().rot);
+  renderHistory();
+  showStoredResult();
+  sfxClick();
+}
+
+/* ============================================================
+ *  彩带
+ * ========================================================== */
+var fx = $('#fx'), fxc = fx.getContext('2d'), fxRun = false;
+function confetti(){
+  var th = curTheme();
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  fx.width = Math.round(innerWidth * dpr);
+  fx.height = Math.round(innerHeight * dpr);
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  var colors = [th.a1, th.a2, '#ffffff', '#ffd166', '#ff5a6e'];
+  var ps = [], i;
+  var originY = Math.max(60, shell.getBoundingClientRect().top + 20);
+  for (i = 0; i < 120; i++){
+    ps.push({
+      x: innerWidth * (0.12 + Math.random() * 0.76),
+      y: originY + Math.random() * 40 - 20,
+      vx: (Math.random() - 0.5) * 5.5,
+      vy: -2.5 - Math.random() * 5.5,
+      g: 0.17 + Math.random() * 0.1,
+      w: 4 + Math.random() * 6,
+      h: 8 + Math.random() * 10,
+      r: Math.random() * TAU,
+      vr: (Math.random() - 0.5) * 0.32,
+      c: colors[(Math.random() * colors.length) | 0],
+      life: 1
+    });
+  }
+  if (fxRun) return;
+  fxRun = true;
+  var start = performance.now();
+
+  function frame(now){
+    var el = now - start;
+    fxc.clearRect(0, 0, innerWidth, innerHeight);
+    var alive = 0;
+    for (var i = 0; i < ps.length; i++){
+      var p = ps[i];
+      if (p.life <= 0) continue;
+      p.vy += p.g;
+      p.vx *= 0.995;
+      p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      p.life = clamp(1 - (el - 900) / 1300, 0, 1);
+      if (p.y > innerHeight + 40) p.life = 0;
+      if (p.life <= 0) continue;
+      alive++;
+      fxc.save();
+      fxc.globalAlpha = p.life;
+      fxc.translate(p.x, p.y);
+      fxc.rotate(p.r);
+      fxc.fillStyle = p.c;
+      fxc.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      fxc.restore();
+    }
+    if (alive > 0 && el < 2600){ requestAnimationFrame(frame); }
+    else { fxc.clearRect(0, 0, innerWidth, innerHeight); fxRun = false; }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+ *  Toast
+ * ========================================================== */
+var toastEl = null, toastTimer = null;
+function toast(msg){
+  if (!toastEl){
+    toastEl = document.createElement('div');
+    toastEl.style.cssText = 'position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:95;'
+      + 'padding:11px 20px;border-radius:999px;background:rgba(20,16,28,.95);border:1px solid rgba(255,255,255,.16);'
+      + 'color:#fff;font:700 13px/1 inherit;letter-spacing:.04em;box-shadow:0 12px 30px rgba(0,0,0,.6);'
+      + 'opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = msg;
+  toastEl.style.opacity = '1';
+  toastEl.style.transform = 'translateX(-50%) translateY(-6px)';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){
+    toastEl.style.opacity = '0';
+    toastEl.style.transform = 'translateX(-50%)';
+  }, 1800);
+}
+
+/* ============================================================
+ *  编辑名单
+ * ========================================================== */
+var editing = null;
+function openEditor(){
+  editing = state.tab;
+  var t = tabs[editing], th = THEMES[editing];
+  edTitle.textContent = '编辑「' + th.title + '」名单';
+  editor.value = t.list.join('\n');
+  updateEdCount();
+  modal.classList.add('on');
+  setTimeout(function(){ editor.focus(); }, 60);
+}
+function closeEditor(){ modal.classList.remove('on'); editing = null; }
+function parseList(text){
+  var arr = text.split(/[\n\r,，、;；]+/), out = [], seen = {};
+  for (var i = 0; i < arr.length; i++){
+    var s = arr[i].trim();
+    if (!s || seen[s]) continue;
+    seen[s] = 1; out.push(s);
+  }
+  return out;
+}
+function updateEdCount(){ edCount.textContent = '共 ' + parseList(editor.value).length + ' 项'; }
+
+/* ============================================================
+ *  绑定
+ * ========================================================== */
+function bind(){
+  shell.addEventListener('click', function(){ spin(); });
+  spinBtn.addEventListener('click', function(e){ e.stopPropagation(); spin(); });
+
+  $('#optSound').checked = state.sound;
+  $('#optRemove').checked = state.removePicked;
+  $('#optSound').addEventListener('change', function(e){ state.sound = e.target.checked; store.sound = state.sound; saveStore(); sfxClick(); });
+  $('#optRemove').addEventListener('change', function(e){ state.removePicked = e.target.checked; store.removePicked = state.removePicked; saveStore(); });
+
+  $('#btnReset').addEventListener('click', function(){
+    var t = curTab();
+    if (t.spinning) return;
+    t.pool = t.list.slice();
+    t.display = t.pool.slice();
+    t.winner = -1;
+    t.result = null;
+    t.pendingRemove = null;
+    buildWheel();
+    renderHistory();
+    syncTabs();
+    showStoredResult();
+    toast('已重置 · ' + t.pool.length + ' ' + curTheme().unit);
+  });
+
+  $('#btnClear').addEventListener('click', function(){
+    var t = curTab();
+    if (!t.history.length) return;
+    t.history = [];
+    store['hist_' + state.tab] = [];
+    saveStore();
+    renderHistory();
+  });
+
+  $('#btnEdit').addEventListener('click', openEditor);
+  $('#edCancel').addEventListener('click', closeEditor);
+  editor.addEventListener('input', updateEdCount);
+  $('#edSave').addEventListener('click', function(){
+    if (!editing) return;
+    var list = parseList(editor.value);
+    if (!list.length){ toast('名单不能为空'); return; }
+    var t = tabs[editing];
+    t.list = list;
+    t.pool = list.slice();
+    t.display = list.slice();
+    t.winner = -1;
+    t.result = null;
+    t.pendingRemove = null;
+    store['list_' + editing] = list;
+    saveStore();
+    closeEditor();
+    if (editing === state.tab){
+      buildWheel();
+      syncTabs();
+      renderHistory();
+      showStoredResult();
+    } else {
+      syncTabs();
+    }
+    toast('已保存 · ' + list.length + ' 项');
+  });
+  $('#edDefault').addEventListener('click', function(){
+    if (!editing) return;
+    editor.value = tabs[editing].base.join('\n');
+    updateEdCount();
+  });
+
+  modal.addEventListener('click', function(e){ if (e.target === modal) closeEditor(); });
+
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && modal.classList.contains('on')){ closeEditor(); return; }
+    if (!modal.classList.contains('on') && (e.code === 'Space' || e.key === ' ')){
+      e.preventDefault(); spin();
+    }
+  });
+
+  window.addEventListener('resize', function(){
+    clearTimeout(window.__rz);
+    window.__rz = setTimeout(layoutWheel, 120);
+  });
+
+  if (window.ResizeObserver){
+    new ResizeObserver(function(){ layoutWheel(); }).observe(shell);
+  }
+}
+
+/* ============================================================
+ *  启动
+ * ========================================================== */
+function boot(){
+  buildTabs();
+  applyTheme(state.tab);
+  syncTabs();
+  bind();
+  renderHistory();
+
+  /* 首帧：等布局完成再画 */
+  requestAnimationFrame(function(){
+    layoutWheel();
+    showStoredResult();
+  });
+  setTimeout(layoutWheel, 120);
+  setTimeout(layoutWheel, 400);
+}
+
+window.addEventListener('error', function(e){
+  var box = document.getElementById('err');
+  box.style.display = 'block';
+  box.textContent = '运行出错：' + (e.message || e.error) + '\n' + (e.filename || '') + ':' + (e.lineno || '');
+});
+
+boot();
+})();
+</script>
+</body>
+</html>

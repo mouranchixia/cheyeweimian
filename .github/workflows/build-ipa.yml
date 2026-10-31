@@ -1,0 +1,44 @@
+name: build-ipa
+
+# 在 GitHub 的 macOS 机器上把 HTML 编译成真正的 iOS .ipa, 产物在 Actions 页面下载
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 显示工具链版本
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: 生成 App 图标
+        run: |
+          python3 scripts/make_icons.py || true
+          ls -la AppIcon || true
+
+      - name: 编译并打包 ipa
+        run: |
+          chmod +x build-ipa.sh
+          ./build-ipa.sh
+
+      - name: 上传 ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: NarutoWheel-ipa
+          path: build/NarutoWheel.ipa
+          if-no-files-found: error
+
+      - name: 概要
+        run: |
+          echo "### 下载 .ipa" >> $GITHUB_STEP_SUMMARY
+          echo "本页面底部 Artifacts 里的 **NarutoWheel-ipa** 就是 IPA 压缩包, 解压得到 NarutoWheel.ipa" >> $GITHUB_STEP_SUMMARY
