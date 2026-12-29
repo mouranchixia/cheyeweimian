@@ -10,6 +10,118 @@
   var captchaLastSeen = 0;
   var lastCaptchaError = '';
 
+  // 生产环境里 helper 运行在 WKContentWorld 隔离世界。页面世界里的
+  // submitForm / getTheNextQuestion / UEditor 等需要通过原生桥调用；
+  // 本地 Playwright 测试直接注入页面世界时没有这个桥，继续走直连回退。
+  var nativePageHandler = null;
+  try {
+    nativePageHandler = window.webkit &&
+      window.webkit.messageHandlers &&
+      window.webkit.messageHandlers.cxPage;
+  } catch (e) {}
+
+  function hasNativePageBridge() {
+    return !!(nativePageHandler && typeof nativePageHandler.postMessage === 'function');
+  }
+
+  function nativePageCall(action, args) {
+    if (!hasNativePageBridge()) return Promise.reject(new Error('native bridge unavailable'));
+    return Promise.resolve(nativePageHandler.postMessage({
+      action: action,
+      args: args || {}
+    }));
+  }
+
+  function parseNativeResult(res) {
+    if (res && typeof res === 'object') return res;
+    try { return JSON.parse(str(res)); } catch (e) {
+      return { ok: false, error: '页面桥返回解析失败' };
+    }
+  }
+
+  function pageHasFunction(name) {
+    if (hasNativePageBridge()) return true;
+    try { return typeof window[name] === 'function'; } catch (e) { return false; }
+  }
+
+  function pageProbe() {
+    if (!hasNativePageBridge()) {
+      return Promise.resolve({
+        submitOnce: !!window.submitOnce,
+        submit: typeof window.submitForm === 'function',
+        next: typeof window.getTheNextQuestion === 'function'
+      });
+    }
+    return nativePageCall('probe', {}).then(parseNativeResult).catch(function () { return {}; });
+  }
+
+  function pageSubmit(mobile, callback) {
+    var done = false;
+    function finish(value) {
+      if (done) return;
+      done = true;
+      callback(parseNativeResult(value));
+    }
+    if (hasNativePageBridge()) {
+      nativePageCall('submit', { mobile: !!mobile }).then(finish, function (e) {
+        finish({ ok: false, error: str(e) });
+      });
+      return;
+    }
+    try {
+      if (typeof window.submitForm !== 'function') {
+        finish({ ok: false, error: '页面没有 submitForm，保存失败' });
+        return;
+      }
+      if (mobile) {
+        window.submitForm(true, function (data) {
+          finish({ ok: true, value: data ? str(data) : 'saved' });
+        }, false);
+      } else {
+        window.submitForm(true, false, function (data) {
+          finish({ ok: true, value: data ? str(data) : 'saved' });
+        });
+      }
+    } catch (e) {
+      finish({ ok: false, error: str(e) });
+    }
+  }
+
+  function pageNext(mobile, element, callback) {
+    var done = false;
+    function finish(value) {
+      if (done) return;
+      done = true;
+      callback(parseNativeResult(value));
+    }
+    if (hasNativePageBridge()) {
+      var nextId = element && element.id ? str(element.id) : '';
+      nativePageCall('next', { mobile: !!mobile, nextId: nextId }).then(finish, function (e) {
+        finish({ ok: false, error: str(e) });
+      });
+      return;
+    }
+    try {
+      if (typeof window.getTheNextQuestion !== 'function') {
+        finish({ ok: false, error: '页面没有 getTheNextQuestion' });
+        return;
+      }
+      if (mobile) {
+        var el = element && document.documentElement.contains(element) ? element : mobileNextElement();
+        if (!el) {
+          finish({ ok: false, error: '手机页面没有找到下一题按钮' });
+          return;
+        }
+        window.getTheNextQuestion(el, 1);
+      } else {
+        window.getTheNextQuestion(1);
+      }
+      finish({ ok: true });
+    } catch (e) {
+      finish({ ok: false, error: str(e) });
+    }
+  }
+
   function str(v) {
     return v === null || v === undefined ? '' : String(v);
   }
@@ -294,6 +406,42 @@
     return txt;
   }
 
+  function writeEditorValue(editorId, html, sync) {
+    if (hasNativePageBridge()) {
+      return nativePageCall('editor', {
+        editorId: str(editorId), html: str(html), sync: !!sync
+      }).then(parseNativeResult).catch(function (e) {
+        return { ok: false, error: str(e) };
+      });
+    }
+    try {
+      if (editorId.indexOf('ed:') === 0) {
+        var idx = parseInt(editorId.slice(3), 10);
+        if (isNaN(idx) || !window.editors || !window.editors[idx]) {
+          return Promise.resolve({ ok: false, error: '找不到编辑器：' + editorId });
+        }
+        var inst = window.editors[idx];
+        var ed = inst.ueditor || inst;
+        if (!ed) return Promise.resolve({ ok: false, error: '找不到编辑器：' + editorId });
+        if (sync) return Promise.resolve({ ok: true, text: setMobileEditor(ed, html) });
+        ed.setContent(str(html));
+        return Promise.resolve({ ok: true });
+      }
+      if (!window.UE || typeof window.UE.getEditor !== 'function') {
+        return Promise.resolve({ ok: false, error: '页面编辑器（UEditor）尚未加载' });
+      }
+      var ed2 = window.UE.getEditor(editorId);
+      if (!ed2) return Promise.resolve({ ok: false, error: '找不到编辑器：' + editorId });
+      ed2.setContent(str(html));
+      if (!sync) return Promise.resolve({ ok: true });
+      if (typeof ed2.sync === 'function') ed2.sync();
+      var txt = typeof ed2.getContentTxt === 'function' ? ed2.getContentTxt() : '';
+      return Promise.resolve({ ok: true, text: str(txt) });
+    } catch (e) {
+      return Promise.resolve({ ok: false, error: str(e) });
+    }
+  }
+
   async function readQuestion() {
     var st = pageState();
     if (!st.qid) {
@@ -475,36 +623,51 @@
       return;
     }
     var mobile = isMobilePage();
+    var token = (p.token || 0) + 1;
+    p.token = token;
+
+    function done(res) {
+      if (pendingAction !== p || p.token !== token) return;
+      res = parseNativeResult(res);
+      if (res && res.ok) {
+        if (p.mode === 'save') {
+          pendingAction = null;
+          window.__cxHelperLastSave = res.value ? str(res.value) : 'saved';
+        }
+        return;
+      }
+      if (res && res.pending) {
+        // 页面仍锁定或正在等待滑块验证，待验证码关闭后再重试同一个待办动作。
+        return;
+      }
+      var msg = res && res.error ? str(res.error) : '页面操作失败';
+      window.__cxHelperLastError = msg;
+      if (p.mode === 'save') window.__cxHelperLastSave = 'error:' + msg;
+      if (pendingAction === p) pendingAction = null;
+    }
+
     if (p.mode === 'next') {
+      var el = null;
       if (mobile) {
-        var el = p.element && document.documentElement.contains(p.element) ? p.element : mobileNextElement();
+        el = p.element && document.documentElement.contains(p.element) ? p.element : mobileNextElement();
         if (!el) {
           window.__cxHelperLastError = '未找到下一题按钮';
           return;
         }
         p.element = el;
-        getTheNextQuestion(el, 1);
-      } else {
-        getTheNextQuestion(1);
       }
+      try { pageNext(mobile, el, done); } catch (e) { done({ ok: false, error: str(e) }); }
     } else {
-      if (mobile) {
-        submitForm(true, function (data) {
-          if (pendingAction === p) pendingAction = null;
-          window.__cxHelperLastSave = data ? String(data) : 'saved';
-        }, false);
-      } else {
-        submitForm(true, false, function (data) {
-          if (pendingAction === p) pendingAction = null;
-          window.__cxHelperLastSave = data ? String(data) : 'saved';
-        });
-      }
+      try { pageSubmit(mobile, done); } catch (e) { done({ ok: false, error: str(e) }); }
     }
   }
 
   function scheduleAction(mode, qid, element, delay) {
     var p = { qid: qid, mode: mode, element: element || null, retries: 0, at: Date.now() };
     pendingAction = p;
+    var wait = Math.max(0, isFinite(Number(delay)) ? Number(delay) : 0);
+    // 生产环境的页面桥会由原生转发；加入轻量随机延迟，避免固定节拍。
+    if (hasNativePageBridge()) wait += 40 + Math.random() * 160;
     setTimeout(function () {
       try {
         invokePending(p);
@@ -513,10 +676,13 @@
         if (pendingAction === p) pendingAction = null;
         if (mode === 'save') window.__cxHelperLastSave = 'error:' + String(e);
       }
-    }, delay);
+    }, wait);
   }
 
-  function retryPendingAfterCaptcha() {
+  var captchaRetryBusy = false;
+
+  async function retryPendingAfterCaptcha() {
+    if (captchaRetryBusy) return;
     var p = pendingAction;
     if (!p) return;
     if (readQid() !== p.qid) {
@@ -529,31 +695,34 @@
     }
     p.retries = (p.retries || 0) + 1;
     var started = Date.now();
-    (function wait() {
-      if (pendingAction !== p) return;
-      if (readQid() !== p.qid) {
-        pendingAction = null;
+    captchaRetryBusy = true;
+    try {
+      while (pendingAction === p && readQid() === p.qid) {
+        if (Date.now() - started > 15000) {
+          window.__cxHelperLastError = '验证码后等待页面恢复超时';
+          return;
+        }
+        var probe = await pageProbe();
+        var blocked = !!probe.submitOnce || hasVerifyOverlay() || isVisible(document.querySelector('#cx_imgBg'));
+        if (!blocked && isMobilePage() && p.mode === 'next') {
+          var el = p.element && document.documentElement.contains(p.element) ? p.element : mobileNextElement();
+          if (!el || el.disabled || el.classList.contains('disabled') || !isVisible(el)) blocked = true;
+        }
+        if (blocked) {
+          await sleep(250);
+          continue;
+        }
+        try {
+          invokePending(p);
+        } catch (e) {
+          window.__cxHelperLastError = String(e);
+        }
         return;
       }
-      if (Date.now() - started > 15000) {
-        window.__cxHelperLastError = '验证码后等待页面恢复超时';
-        return;
-      }
-      var blocked = !!window.submitOnce || hasVerifyOverlay() || isVisible(document.querySelector('#cx_imgBg'));
-      if (!blocked && isMobilePage() && p.mode === 'next') {
-        var el = p.element && document.documentElement.contains(p.element) ? p.element : mobileNextElement();
-        if (!el || el.disabled || el.classList.contains('disabled') || !isVisible(el)) blocked = true;
-      }
-      if (blocked) {
-        setTimeout(wait, 250);
-        return;
-      }
-      try {
-        invokePending(p);
-      } catch (e) {
-        window.__cxHelperLastError = String(e);
-      }
-    })();
+      if (pendingAction === p && readQid() !== p.qid) pendingAction = null;
+    } finally {
+      captchaRetryBusy = false;
+    }
   }
 
   function finishFill(qid, navigate, jumpMs, mobile, nextEl) {
@@ -687,7 +856,7 @@
     });
   }
 
-  function fill(args) {
+  async function fill(args) {
     args = args || {};
     var qid = str(args.qid);
     var qtype = Number(args.qtype);
@@ -704,10 +873,10 @@
     if ((avEl ? str(avEl.value) : '0') !== '0') {
       return JSON.stringify({ ok: false, error: '当前处于答案查看模式，请先在浏览器里返回作答界面' });
     }
-    if (navigate && typeof getTheNextQuestion !== 'function') {
+    if (navigate && !pageHasFunction('getTheNextQuestion')) {
       return JSON.stringify({ ok: false, error: '页面没有 getTheNextQuestion，跳题失败' });
     }
-    if (!navigate && typeof submitForm !== 'function') {
+    if (!navigate && !pageHasFunction('submitForm')) {
       return JSON.stringify({ ok: false, error: '页面没有 submitForm，保存失败' });
     }
     var nextEl = null;
@@ -768,9 +937,11 @@
       for (var i = 0; i < handles.length; i++) {
         var h = handles[i];
         if (h.kind === 'ueditor') {
-          var ed = editorInstance(h);
-          if (!ed) return JSON.stringify({ ok: false, error: '手机编辑器尚未加载：' + h.id });
-          var txt = setMobileEditor(ed, vals[i]);
+          var out = await writeEditorValue(h.id, vals[i], true);
+          if (!out.ok) {
+            return JSON.stringify({ ok: false, error: out.error || ('手机编辑器尚未加载：' + h.id) });
+          }
+          var txt = str(out.text);
           if (!clean(txt)) return JSON.stringify({ ok: false, error: '写入后内容为空：' + h.id });
           lengths.push(clean(txt).length);
         } else {
@@ -804,18 +975,13 @@
         ids: ids
       });
     }
-    if (!window.UE) {
-      return JSON.stringify({ ok: false, error: '页面编辑器（UEditor）尚未加载' });
-    }
     var lengths2 = [];
     for (var j = 0; j < ids.length; j++) {
-      var ed2 = window.UE.getEditor(ids[j]);
-      if (!ed2) {
-        return JSON.stringify({ ok: false, error: '找不到编辑器：' + ids[j] });
+      var out2 = await writeEditorValue(ids[j], vals[j], true);
+      if (!out2.ok) {
+        return JSON.stringify({ ok: false, error: out2.error || ('编辑器写入失败：' + ids[j]) });
       }
-      ed2.setContent(vals[j]);
-      ed2.sync();
-      var txt2 = ed2.getContentTxt() || '';
+      var txt2 = str(out2.text);
       if (!txt2.trim()) {
         return JSON.stringify({ ok: false, error: '写入后内容为空：' + ids[j] });
       }
@@ -827,40 +993,36 @@
     });
   }
 
-  function typeEditor(args) {
+  async function typeEditor(args) {
     args = args || {};
     var qid = str(args.qid);
     if (readQid() !== qid) {
       return JSON.stringify({ ok: false, error: '题号已变化，停止录入' });
     }
     var editorId = str(args.editorId);
-    if (editorId.indexOf('ed:') === 0 || editorId.indexOf('ta:') === 0) {
+    if (editorId.indexOf('ta:') === 0) {
       var h = findMobileEditorHandle(qid, editorId);
       if (!h) return JSON.stringify({ ok: false, error: '找不到编辑器：' + editorId });
-      if (h.kind === 'textarea') {
-        if (!h.el) return JSON.stringify({ ok: false, error: '找不到输入框：' + editorId });
-        h.el.value = stripHtml(args.html);
-        fireInput(h.el);
-        return JSON.stringify({ ok: true });
+      if (h.kind !== 'textarea' || !h.el) {
+        return JSON.stringify({ ok: false, error: '找不到输入框：' + editorId });
       }
-      var ed = editorInstance(h);
-      if (!ed) return JSON.stringify({ ok: false, error: '找不到编辑器：' + editorId });
-      ed.setContent(str(args.html));
+      h.el.value = stripHtml(args.html);
+      fireInput(h.el);
       return JSON.stringify({ ok: true });
     }
-    if (!window.UE) {
-      return JSON.stringify({ ok: false, error: '页面编辑器（UEditor）尚未加载' });
+    if (editorId.indexOf('ed:') === 0) {
+      var hm = findMobileEditorHandle(qid, editorId);
+      if (!hm) return JSON.stringify({ ok: false, error: '找不到编辑器：' + editorId });
     }
-    var ed2 = window.UE.getEditor(editorId);
-    if (!ed2) {
-      return JSON.stringify({ ok: false, error: '找不到编辑器：' + editorId });
+    var out = await writeEditorValue(editorId, args.html, false);
+    if (!out.ok) {
+      return JSON.stringify({ ok: false, error: out.error || ('找不到编辑器：' + editorId) });
     }
-    ed2.setContent(str(args.html));
     return JSON.stringify({ ok: true });
   }
 
   function next(ms) {
-    if (typeof getTheNextQuestion !== 'function') {
+    if (!pageHasFunction('getTheNextQuestion')) {
       return JSON.stringify({ ok: false, error: '页面没有 getTheNextQuestion' });
     }
     var mobile = isMobilePage();
@@ -1276,6 +1438,7 @@
       if (!current || current.key !== seen.key) return;
       if (captchaSolvedKeys[seen.key] || captchaTried[seen.key]) return;
       captchaAttempts += 1;
+      await requestCaptchaTrustPatch();
       var res = await dragCaptcha(current, match, images[0]);
       if (res && res.ok) {
         captchaSolvedKeys[seen.key] = true;
@@ -1317,14 +1480,20 @@
   function notifyCaptchaSolved() {
     window.__cxHelperCaptchaSolved = (window.__cxHelperCaptchaSolved || 0) + 1;
     window.__cxHelperCaptchaSolvedAt = Date.now();
-    var msg = { source: 'cx-helper', type: 'captcha-solved' };
     var closeMsg = { cmd: 'closeVerifyIframe' };
-    try {
-      if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
-    } catch (e) {}
-    try {
-      if (window.top && window.top !== window && window.top !== window.parent) window.top.postMessage(msg, '*');
-    } catch (e) {}
+    if (hasNativePageBridge()) {
+      // 隔离世界不再向页面广播自定义 postMessage，由原生桥通知顶层 helper。
+      nativePageCall('captchaSolved', {}).catch(function () {});
+    } else {
+      var msg = { source: 'cx-helper', type: 'captcha-solved' };
+      try {
+        if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
+      } catch (e) {}
+      try {
+        if (window.top && window.top !== window && window.top !== window.parent) window.top.postMessage(msg, '*');
+      } catch (e) {}
+    }
+    // closeVerifyIframe 是页面 safefilter 本来就认识的关闭协议，沿用它关闭遮罩。
     try {
       if (window.parent && window.parent !== window) window.parent.postMessage(closeMsg, '*');
     } catch (e) {}
@@ -1366,13 +1535,28 @@
     } catch (e) {}
   }
 
-  function startCaptchaWatch() {
-    patchCaptchaTrust();
-    setTimeout(function () { maybeSolveCaptcha(); }, 650);
-    setInterval(function () {
+  async function requestCaptchaTrustPatch() {
+    if (hasNativePageBridge()) {
+      try { await nativePageCall('captchaTrust', {}); } catch (e) {}
+    } else {
       patchCaptchaTrust();
-      maybeSolveCaptcha();
-    }, 800);
+    }
+  }
+
+  function startCaptchaWatch() {
+    if (!hasNativePageBridge()) {
+      // 仅本地 Playwright 直连页面世界的回退路径会从启动时就打补丁。
+      patchCaptchaTrust();
+    }
+    setTimeout(function () { maybeSolveCaptcha(); }, 650);
+    setInterval(function () { maybeSolveCaptcha(); }, 800);
+  }
+
+  if (hasNativePageBridge()) {
+    window.__cxHelperNativeCaptchaSolved = function () {
+      handleCaptchaSolved();
+      return JSON.stringify({ ok: true });
+    };
   }
 
   window.__cx = {

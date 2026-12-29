@@ -574,7 +574,215 @@ struct GeneratedAnswer {
     let parts: [String]
 }
 
+@MainActor
+private final class HelperPageBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var owner: HelperViewController?
+
+    init(owner: HelperViewController) {
+        self.owner = owner
+        super.init()
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
+        guard let owner = owner else {
+            replyHandler(nil, "页面控制器已释放")
+            return
+        }
+        owner.handlePageBridgeMessage(message, replyHandler: replyHandler)
+    }
+}
+
+private enum HelperPageBridgeScripts {
+    static let probe = """
+    return JSON.stringify({
+      submitOnce: !!window.submitOnce,
+      submit: typeof window.submitForm === 'function',
+      next: typeof window.getTheNextQuestion === 'function'
+    });
+    """
+
+    static let submit = """
+    return await new Promise(function (resolve) {
+      function finish(value) { resolve(JSON.stringify(value)); }
+      if (window.submitOnce) {
+        finish({ ok: false, pending: true, error: '页面正在提交' });
+        return;
+      }
+      if (typeof window.submitForm !== 'function') {
+        finish({ ok: false, error: '页面没有 submitForm' });
+        return;
+      }
+      var settled = false;
+      var poll = null;
+      var timer = null;
+      function settle(value) {
+        if (settled) return;
+        settled = true;
+        if (poll) clearInterval(poll);
+        if (timer) clearTimeout(timer);
+        resolve(JSON.stringify(value));
+      }
+      function showingCaptcha() {
+        var frames = document.querySelectorAll(
+          'iframe.sf-box, iframe[src*="antispiderShowVerify"], .sf-box'
+        );
+        for (var i = 0; i < frames.length; i++) {
+          var f = frames[i];
+          var fs = getComputedStyle(f);
+          var fr = f.getBoundingClientRect();
+          if (fs.display !== 'none' && fs.visibility !== 'hidden' &&
+              fs.opacity !== '0' && fr.width > 0 && fr.height > 0) return true;
+        }
+        var bg = document.querySelector('#cx_imgBg');
+        if (!bg) return false;
+        var bs = getComputedStyle(bg);
+        var br = bg.getBoundingClientRect();
+        return bs.display !== 'none' && bs.visibility !== 'hidden' &&
+          bs.opacity !== '0' && br.width > 0 && br.height > 0;
+      }
+      function onSaved(data) {
+        settle({ ok: true, value: data ? String(data) : 'saved' });
+      }
+      poll = setInterval(function () {
+        if (showingCaptcha()) {
+          settle({ ok: false, pending: true, error: '等待滑块验证' });
+        }
+      }, 100);
+      timer = setTimeout(function () {
+        settle({ ok: false, pending: true, error: '等待页面保存超时' });
+      }, 15000);
+      try {
+        if (mobile === true) {
+          window.submitForm(true, onSaved, false);
+        } else {
+          window.submitForm(true, false, onSaved);
+        }
+      } catch (e) {
+        settle({ ok: false, error: String(e) });
+      }
+    });
+    """
+
+    static let next = """
+    try {
+      if (typeof window.getTheNextQuestion !== 'function') {
+        return JSON.stringify({ ok: false, error: '页面没有 getTheNextQuestion' });
+      }
+      if (mobile === true) {
+        var button = null;
+        if (typeof nextId === 'string' && nextId) {
+          button = document.getElementById(nextId);
+        }
+        if (!button) button = document.querySelector('#nextQuestion');
+        if (!button) {
+          return JSON.stringify({ ok: false, error: '手机页面没有找到下一题按钮' });
+        }
+        window.getTheNextQuestion(button, 1);
+      } else {
+        window.getTheNextQuestion(1);
+      }
+      return JSON.stringify({ ok: true });
+    } catch (e) {
+      return JSON.stringify({ ok: false, error: String(e) });
+    }
+    """
+
+    static let editor = """
+    try {
+      var content = typeof html === 'string' ? html : '';
+      var targetId = typeof editorId === 'string' ? editorId : '';
+      if (targetId.indexOf('ed:') === 0) {
+        var index = parseInt(targetId.slice(3), 10);
+        var instance = window.editors && window.editors[index];
+        var editor = instance && (instance.ueditor || instance);
+        if (!editor) {
+          return JSON.stringify({ ok: false, error: '找不到编辑器：' + targetId });
+        }
+        editor.setContent(content);
+        if (sync === true) {
+          if (typeof editor.sync === 'function') {
+            try { editor.sync(); } catch (e) {}
+          }
+          if (typeof editor.fireEvent === 'function') {
+            try { editor.fireEvent('contentChange'); } catch (e) {}
+          }
+          if (typeof window.synFormAnswer === 'function') {
+            try { window.synFormAnswer(editor); } catch (e) {}
+          }
+          if (typeof editor.sync === 'function') {
+            try { editor.sync(); } catch (e) {}
+          }
+        }
+        var text = '';
+        if (typeof editor.getContentTxt === 'function') {
+          text = editor.getContentTxt();
+        } else if (typeof editor.getContent === 'function') {
+          var box = document.createElement('div');
+          box.innerHTML = String(editor.getContent() || '');
+          text = box.textContent || '';
+        }
+        return JSON.stringify({ ok: true, text: String(text || '') });
+      }
+      if (!window.UE || typeof window.UE.getEditor !== 'function') {
+        return JSON.stringify({ ok: false, error: '页面编辑器（UEditor）尚未加载' });
+      }
+      var ueditor = window.UE.getEditor(targetId);
+      if (!ueditor) {
+        return JSON.stringify({ ok: false, error: '找不到编辑器：' + targetId });
+      }
+      ueditor.setContent(content);
+      if (sync === true && typeof ueditor.sync === 'function') {
+        ueditor.sync();
+      }
+      var plain = typeof ueditor.getContentTxt === 'function' ? ueditor.getContentTxt() : '';
+      return JSON.stringify({ ok: true, text: String(plain || '') });
+    } catch (e) {
+      return JSON.stringify({ ok: false, error: String(e) });
+    }
+    """
+
+    static let captchaTrust = """
+    try {
+      var jq = window.jQuery || window.$;
+      if (!jq || typeof jq.ajax !== 'function') {
+        return JSON.stringify({ ok: false, error: '页面没有 jQuery.ajax' });
+      }
+      var original = jq.ajax;
+      var restored = false;
+      function restore() {
+        if (restored) return;
+        restored = true;
+        if (jq.ajax === wrapped) jq.ajax = original;
+      }
+      var wrapped = function (url, options) {
+        try {
+          var settings = typeof url === 'string' ? options : url;
+          if (settings && settings.data && typeof settings.data === 'object' &&
+              settings.data.captchaId != null && settings.data.t) {
+            settings.data.t = 'a';
+            setTimeout(restore, 200);
+          }
+        } catch (e) {}
+        return original.apply(this, arguments);
+      };
+      for (var key in original) {
+        if (Object.prototype.hasOwnProperty.call(original, key)) wrapped[key] = original[key];
+      }
+      jq.ajax = wrapped;
+      setTimeout(restore, 4000);
+      return JSON.stringify({ ok: true });
+    } catch (e) {
+      return JSON.stringify({ ok: false, error: String(e) });
+    }
+    """
+}
+
 final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private static let helperWorld = WKContentWorld.world(name: "cx-page-helper")
     private let homeURL = URL(string: "https://i.chaoxing.com/base")!
     private static let mobileUserAgent =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " +
@@ -588,6 +796,7 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
     }
 
     private var webView: WKWebView!
+    private var pageBridge: HelperPageBridge?
     private let statusLabel = UILabel()
     private var topBar: UIToolbar!
     private var bottomBar: UIToolbar!
@@ -636,13 +845,23 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
 
+        // helper 只运行在独立的内容世界，页面脚本看不到 window.__cx 或原生桥。
+        let bridge = HelperPageBridge(owner: self)
+        configuration.userContentController.addScriptMessageHandler(
+            bridge,
+            contentWorld: Self.helperWorld,
+            name: "cxPage"
+        )
+        pageBridge = bridge
+
         if let scriptURL = Bundle.main.url(forResource: "helper", withExtension: "js"),
            let source = try? String(contentsOf: scriptURL, encoding: .utf8),
            !source.isEmpty {
             let script = WKUserScript(
                 source: source,
                 injectionTime: .atDocumentEnd,
-                forMainFrameOnly: false
+                forMainFrameOnly: false,
+                in: Self.helperWorld
             )
             configuration.userContentController.addUserScript(script)
         } else {
@@ -1060,7 +1279,7 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 body,
                 arguments: arguments,
                 in: nil,
-                in: .page
+                in: Self.helperWorld
             ) { result in
                 switch result {
                 case .success(let value):
@@ -1184,6 +1403,108 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
         } catch {
             log("跳题失败：\(errorText(error))")
             return false
+        }
+    }
+
+    // MARK: 页面世界桥
+
+    fileprivate func handlePageBridgeMessage(
+        _ message: WKScriptMessage,
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
+        guard let body = message.body as? [String: Any],
+              let action = body["action"] as? String else {
+            replyHandler(nil, "页面桥参数无效")
+            return
+        }
+        let args = (body["args"] as? [String: Any]) ?? [:]
+        switch action {
+        case "probe":
+            callPageWorld(
+                HelperPageBridgeScripts.probe,
+                arguments: [:],
+                frame: message.frameInfo,
+                replyHandler: replyHandler
+            )
+        case "submit":
+            callPageWorld(
+                HelperPageBridgeScripts.submit,
+                arguments: ["mobile": nsBool(args["mobile"]) == true],
+                frame: message.frameInfo,
+                replyHandler: replyHandler
+            )
+        case "next":
+            callPageWorld(
+                HelperPageBridgeScripts.next,
+                arguments: [
+                    "mobile": nsBool(args["mobile"]) == true,
+                    "nextId": nsString(args["nextId"]) ?? ""
+                ],
+                frame: message.frameInfo,
+                replyHandler: replyHandler
+            )
+        case "editor":
+            callPageWorld(
+                HelperPageBridgeScripts.editor,
+                arguments: [
+                    "editorId": nsString(args["editorId"]) ?? "",
+                    "html": nsString(args["html"]) ?? "",
+                    "sync": nsBool(args["sync"]) == true
+                ],
+                frame: message.frameInfo,
+                replyHandler: replyHandler
+            )
+        case "captchaTrust":
+            callPageWorld(
+                HelperPageBridgeScripts.captchaTrust,
+                arguments: [:],
+                frame: message.frameInfo,
+                replyHandler: replyHandler
+            )
+        case "captchaSolved":
+            notifyHelperCaptchaSolved()
+            replyHandler("{\"ok\":true}", nil)
+        default:
+            replyHandler("{\"ok\":false,\"error\":\"未知页面操作\"}", nil)
+        }
+    }
+
+    private func callPageWorld(
+        _ body: String,
+        arguments: [String: Any],
+        frame: WKFrameInfo?,
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
+        guard let webView = webView else {
+            replyHandler(nil, "网页尚未创建")
+            return
+        }
+        webView.callAsyncJavaScript(
+            body,
+            arguments: arguments,
+            in: frame,
+            in: .page
+        ) { result in
+            switch result {
+            case .success(let value):
+                replyHandler(value, nil)
+            case .failure(let error):
+                replyHandler(nil, errorText(error))
+            }
+        }
+    }
+
+    private func notifyHelperCaptchaSolved() {
+        guard let webView = webView else { return }
+        webView.callAsyncJavaScript(
+            "return window.__cxHelperNativeCaptchaSolved ? window.__cxHelperNativeCaptchaSolved() : JSON.stringify({ ok: false, error: 'no helper' });",
+            arguments: [:],
+            in: nil,
+            in: Self.helperWorld
+        ) { [weak self] result in
+            if case .failure(let error) = result {
+                self?.log("页面桥通知滑块完成失败：\(errorText(error))")
+            }
         }
     }
 
