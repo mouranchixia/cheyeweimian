@@ -3,8 +3,9 @@
 //  学习通自动作答助手 · iOS 版
 //  iOS 14+ / arm64 / 无第三方依赖（UIKit + WebKit）
 //
-//  说明：App 用 WKWebView 内嵌学习通网页版（桌面 UA），自动识别题目页，
+//  说明：App 用 WKWebView 内嵌学习通网页版（默认手机 UA，可切回桌面 UA），自动识别题目页，
 //  优先使用自测参考答案，否则调用 OpenAI 兼容接口生成答案并填入。
+//  手机版与桌面版页面均可适配；拼图滑块验证会尝试自动完成，其他验证码仍需手动处理。
 //  不会自动交卷。识别对象是 App 内嵌的学习通网页版题目页；
 //  原生 App 界面由 Mac 上的 XCUITest 方案处理。
 //
@@ -99,6 +100,7 @@ struct AppConfig {
     var model: String = "deepseek-chat"
     var subjectiveCasual: Bool = true
     var speedName: String = "考试节奏"
+    var desktopSite: Bool = false
 }
 
 enum ConfigStore {
@@ -121,6 +123,9 @@ enum ConfigStore {
         if let value = defaults.string(forKey: "cx_speed_name"), !value.isEmpty {
             config.speedName = value
         }
+        if defaults.object(forKey: "cx_desktop_site") != nil {
+            config.desktopSite = defaults.bool(forKey: "cx_desktop_site")
+        }
         return config
     }
 
@@ -130,6 +135,7 @@ enum ConfigStore {
         defaults.set(config.model, forKey: "cx_model")
         defaults.set(config.subjectiveCasual, forKey: "cx_subjective_casual")
         defaults.set(config.speedName, forKey: "cx_speed_name")
+        defaults.set(config.desktopSite, forKey: "cx_desktop_site")
     }
 }
 
@@ -249,6 +255,7 @@ final class SettingsViewController: UIViewController {
     private let modelField = UITextField()
     private let speedControl = UISegmentedControl(items: SpeedPreset.order)
     private let casualSwitch = UISwitch()
+    private let desktopSwitch = UISwitch()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -329,12 +336,32 @@ final class SettingsViewController: UIViewController {
         stack.addArrangedSubview(casualRow)
         stack.addArrangedSubview(noteLabel("开启后主观题答案更简短、口语化；关闭后更接近标准答案。"))
 
+        stack.addArrangedSubview(sectionLabel("页面版本"))
+        let desktopRow = UIStackView()
+        desktopRow.axis = .horizontal
+        desktopRow.alignment = .center
+        desktopRow.spacing = 12
+        let desktopTitle = UILabel()
+        desktopTitle.text = "桌面版网页"
+        desktopTitle.font = .systemFont(ofSize: 15, weight: .medium)
+        desktopTitle.textColor = .label
+        desktopRow.addArrangedSubview(desktopTitle)
+        let desktopSpacer = UIView()
+        desktopSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        desktopSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        desktopRow.addArrangedSubview(desktopSpacer)
+        desktopRow.addArrangedSubview(desktopSwitch)
+        stack.addArrangedSubview(desktopRow)
+        stack.addArrangedSubview(noteLabel(
+            "关闭时使用 iPhone 手机版网页和手机版考试页面（推荐）；仅在手机版入口异常时开启桌面版。"
+        ))
+
         stack.addArrangedSubview(sectionLabel("使用提醒"))
         stack.addArrangedSubview(noteLabel(
             "1. 请在本 App 的网页里登录学习通，登录状态会自动保留在本机。\n" +
             "2. 自动监听只有在题目页位于本 App 前台时才会运行。\n" +
-            "3. 自动作答不会自动交卷；遇到验证码需要手动完成。\n" +
-            "4. 本 App 识别的是学习通网页版题目页；原生 App 界面由 Mac 上的 XCUITest 方案处理。"
+            "3. 自动作答不会自动交卷；遇到拼图滑块会尝试自动完成，其他验证码仍需手动处理。\n" +
+            "4. 本 App 识别的是学习通网页版题目页；手机版和桌面版页面均可适配。"
         ))
 
         let saveButton = UIButton(type: .system)
@@ -403,6 +430,7 @@ final class SettingsViewController: UIViewController {
         keyField.text = config.apiKey
         modelField.text = config.model
         casualSwitch.isOn = config.subjectiveCasual
+        desktopSwitch.isOn = config.desktopSite
         if let index = SpeedPreset.order.firstIndex(of: config.speedName) {
             speedControl.selectedSegmentIndex = index
         } else {
@@ -440,6 +468,7 @@ final class SettingsViewController: UIViewController {
         config.apiKey = apiKey
         config.model = model
         config.subjectiveCasual = casualSwitch.isOn
+        config.desktopSite = desktopSwitch.isOn
         let index = speedControl.selectedSegmentIndex
         config.speedName = (index >= 0 && index < SpeedPreset.order.count)
             ? SpeedPreset.order[index]
@@ -547,6 +576,16 @@ struct GeneratedAnswer {
 
 final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let homeURL = URL(string: "https://i.chaoxing.com/base")!
+    private static let mobileUserAgent =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " +
+        "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+    private static let desktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    private static func userAgent(desktop: Bool) -> String {
+        desktop ? desktopUserAgent : mobileUserAgent
+    }
 
     private var webView: WKWebView!
     private let statusLabel = UILabel()
@@ -603,7 +642,7 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
             let script = WKUserScript(
                 source: source,
                 injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
+                forMainFrameOnly: false
             )
             configuration.userContentController.addUserScript(script)
         } else {
@@ -619,8 +658,8 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.overrideUserInterfaceStyle = .light
         web.backgroundColor = .white
-        // 桌面 UA：学习通返回与电脑端相同的考试页面 DOM，助手才能识别题目和答题框。
-        web.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        // 默认手机 UA：学习通返回手机版页面；设置里可以切回桌面版考试页面。
+        web.customUserAgent = Self.userAgent(desktop: ConfigStore.load().desktopSite)
         webView = web
     }
 
@@ -818,10 +857,24 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
         controller.onSave = { [weak self] in
             guard let self = self else { return }
             let config = ConfigStore.load()
+            let pageMode = config.desktopSite ? "桌面版" : "手机版"
             self.log(
-                "设置已保存：速度 \(config.speedName)，模型 \(config.model)，接口 " +
+                "设置已保存：\(pageMode)页面，速度 \(config.speedName)，模型 \(config.model)，接口 " +
                 shortText(config.apiUrl, 80)
             )
+            let desiredUA = Self.userAgent(desktop: config.desktopSite)
+            if self.webView.customUserAgent != desiredUA {
+                if self.autoRunning {
+                    self.stopAuto()
+                }
+                self.webView.customUserAgent = desiredUA
+                self.watchHandled.removeAll()
+                self.watchCooldownUntil = Date()
+                self.log("已切换为\(pageMode)网页，正在重新载入当前页面。")
+                if self.webView.url != nil {
+                    self.webView.reload()
+                }
+            }
             if !self.autoRunning {
                 self.setStatus("设置已保存")
             }
@@ -1180,6 +1233,7 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
     }
 
     private func isCaptchaState(_ state: [String: Any]) -> Bool {
+        if nsBool(state["captchaPresent"]) == true { return true }
         let title = nsString(state["title"]) ?? ""
         let text = nsString(state["bodyText"]) ?? ""
         let url = nsString(state["url"]) ?? ""
@@ -1244,19 +1298,44 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
 
     private func waitNext(prev: [String: Any], poll: Double) async -> NextWaitResult {
         let previousStart = nsInt(prev["start"]) ?? -1
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline {
+        var normalDeadline = Date().addingTimeInterval(20)
+        var captchaSince: Date?
+        while Date() < normalDeadline ||
+                (captchaSince != nil && Date().timeIntervalSince(captchaSince!) < 28) {
             if Task.isCancelled { return .stopped }
             if !(await pause(poll)) { return .stopped }
             guard let state = await getState(retries: 2, poll: 0.05) else { continue }
-            if isCaptchaState(state) { return .captcha }
+            if isCaptchaState(state) {
+                if nsBool(state["captchaPresent"]) == true {
+                    // 拼图滑块由页面内的 helper.js 自动完成；验证结束后重试原提交/跳题。
+                    if captchaSince == nil { captchaSince = Date() }
+                    continue
+                }
+                return .captcha
+            }
+            if captchaSince != nil {
+                captchaSince = nil
+                normalDeadline = max(normalDeadline, Date().addingTimeInterval(10))
+            }
             if let qid = nsString(state["qid"]), !qid.isEmpty,
                (nsInt(state["start"]) ?? -999) == previousStart + 1,
                (nsString(state["answeredView"]) ?? "0") != "1" {
                 return .ok
             }
         }
-        return .timeout
+        return captchaSince == nil ? .timeout : .captcha
+    }
+
+    private func waitCaptchaClear(timeout: Double = 28, poll: Double = 0.4) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if Task.isCancelled { return false }
+            if !(await pause(poll)) { return false }
+            guard let state = await getState(retries: 2, poll: 0.08) else { continue }
+            if !isCaptchaState(state) { return true }
+            if nsBool(state["captchaPresent"]) != true { return false }
+        }
+        return false
     }
 
     private func waitSave(timeout: Double, poll: Double) async -> String {
@@ -1394,7 +1473,14 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
             state = current
 
             if isCaptchaState(state) {
-                log("遇到验证码页面，请手动完成图片验证，然后重新开启监听或点击“自动答完”继续。")
+                if nsBool(state["captchaPresent"]) == true {
+                    log("检测到拼图滑块验证，正在自动处理并重试当前操作…")
+                    setStatus("正在自动完成滑块验证…")
+                    if await waitCaptchaClear() {
+                        continue
+                    }
+                }
+                log("遇到验证码页面，请在页面中手动完成验证，然后重新开启监听或点击“自动答完”继续。")
                 summary = "遇到验证码，已停止"
                 lastReason = "captcha"
                 return
@@ -1673,7 +1759,7 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
                     return
                 }
             } else {
-                let saved = await waitSave(timeout: 6.0, poll: preset.poll)
+                let saved = await waitSave(timeout: 35.0, poll: preset.poll)
                 if saved.isEmpty {
                     log("最后一题已发送保存请求，但没有收到保存返回；请在页面中确认。")
                 } else {
