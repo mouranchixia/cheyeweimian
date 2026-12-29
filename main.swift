@@ -2114,7 +2114,9 @@ final class HelperViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 Double.random(in: 0.6...1.2),
                 max(0.0, targetFinish.timeIntervalSince(now) - 0.2)
             )
-            if seconds > 0 && !(await pause(seconds)) { return false }
+            if seconds > 0 {
+                if !(await pause(seconds)) { return false }
+            }
         }
 
         if Task.isCancelled { return false }
