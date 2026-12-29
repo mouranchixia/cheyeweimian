@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # 标准 macOS 15 为 arm64，容量不足时会排队失败；Intel 池容量更稳定，产物仍是 arm64 iOS。
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
